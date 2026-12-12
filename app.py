@@ -8,6 +8,10 @@ st.title("📦 System WMS – Magazyn Elektroniczny")
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
 
+kategorie_lista = sorted(st.session_state["towary"]["kategoria"].unique().tolist())
+if "Akcesoria" not in kategorie_lista:
+    kategorie_lista.append("Akcesoria")
+
 # Formularz operacji magazynowych (przyjęcie / wydanie)
 with st.form("formularz_operacji", clear_on_submit=True):
     st.subheader("Rejestracja ruchu magazynowego")
@@ -23,6 +27,21 @@ with st.form("formularz_operacji", clear_on_submit=True):
     with col3:
         operacja = st.radio("Operacja", ["Przyjęcie", "Wydanie"], horizontal=True)
 
+    col4, col5 = st.columns([2, 2])
+    with col4:
+        kategoria_wybrana = st.selectbox(
+            "Kategoria (dla nowego lub przyjmowanego towaru)",
+            options=kategorie_lista,
+        )
+    with col5:
+        cena_produktu = st.number_input(
+            "Cena jednostkowa (PLN)",
+            min_value=0.0,
+            step=10.0,
+            value=100.0,
+            format="%.2f",
+        )
+
     zatwierdz = st.form_submit_button("Wykonaj operację")
 
 # Obsługa logiki po kliknięciu przycisku w formularzu
@@ -30,9 +49,15 @@ if zatwierdz:
     try:
         if operacja == "Przyjęcie":
             st.session_state["towary"] = przyjecie(
-                st.session_state["towary"], nazwa_towaru, int(ilosc)
+                st.session_state["towary"],
+                nazwa_towaru,
+                int(ilosc),
+                kategoria=kategoria_wybrana,
+                cena=float(cena_produktu),
             )
-            st.success(f"Przyjęto na stan: {nazwa_towaru} ({ilosc} szt.).")
+            st.success(
+                f"Przyjęto na stan: {nazwa_towaru} ({ilosc} szt., kat. {kategoria_wybrana}, {cena_produktu:.2f} PLN)."
+            )
         else:
             st.session_state["towary"] = wydanie(
                 st.session_state["towary"], nazwa_towaru, int(ilosc)
@@ -43,10 +68,15 @@ if zatwierdz:
 
 st.divider()
 
-# Dodatkowa funkcja: filtrowanie niskich stanów magazynowych
+# Filtrowanie po kategorii oraz niskich stanach magazynowych
 st.subheader("Aktualny stan magazynowy")
-col_filtr1, col_filtr2 = st.columns([2, 2])
 
+col_kat, col_filtr1, col_filtr2 = st.columns([2, 2, 2])
+with col_kat:
+    wybrana_kategoria = st.selectbox(
+        "Filtruj po kategorii",
+        options=["Wszystkie"] + sorted(st.session_state["towary"]["kategoria"].unique().tolist()),
+    )
 with col_filtr1:
     tylko_niskie = st.checkbox("Pokaż tylko niskie stany magazynowe")
 with col_filtr2:
@@ -58,7 +88,13 @@ with col_filtr2:
         disabled=not tylko_niskie,
     )
 
-df_do_wyswietlenia = st.session_state["towary"]
+df_do_wyswietlenia = st.session_state["towary"].copy()
+df_do_wyswietlenia["wartosc"] = df_do_wyswietlenia["liczba"] * df_do_wyswietlenia["cena"]
+
+if wybrana_kategoria != "Wszystkie":
+    df_do_wyswietlenia = df_do_wyswietlenia[
+        df_do_wyswietlenia["kategoria"] == wybrana_kategoria
+    ]
 
 if tylko_niskie:
     df_do_wyswietlenia = df_do_wyswietlenia[
@@ -71,6 +107,9 @@ st.dataframe(
     hide_index=True,
     column_config={
         "nazwa": st.column_config.TextColumn("Nazwa towaru"),
+        "kategoria": st.column_config.TextColumn("Kategoria"),
         "liczba": st.column_config.NumberColumn("Stan (szt.)", format="%d"),
+        "cena": st.column_config.NumberColumn("Cena (PLN)", format="%.2f zł"),
+        "wartosc": st.column_config.NumberColumn("Wartość pozycji (PLN)", format="%.2f zł"),
     },
 )
