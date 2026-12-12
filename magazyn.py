@@ -156,22 +156,9 @@ def zaksieguj_koszyk(
 
     roboczy_df = df.copy()
 
-    # Najpierw walidujemy i księgujemy na kopii roboczej – jeśli coś zawiedzie,
-    # st.session_state["towary"] pozostanie nienaruszone.
     for poz in pozycje_koszyka:
         nazwa = str(poz["nazwa"])
         ilosc = int(poz["ilosc"])
         if tryb == "Wydanie":
             roboczy_df = wydanie(roboczy_df, nazwa, ilosc)
-        elif tryb == "Przyjęcie":
-            roboczy_df = przyjecie(
-                roboczy_df,
-                nazwa,
-                ilosc,
-                kategoria=str(poz.get("kategoria", "Akcesoria")),
-                cena=float(poz["cena"]) if poz.get("cena") is not None else None,
-            )
-        else:
-            raise ValueError(f"Nieznany tryb księgowania: {tryb}")
-
-    return roboczy_df
+        elif
