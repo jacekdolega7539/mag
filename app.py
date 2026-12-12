@@ -8,9 +8,46 @@ st.title("📦 System WMS – Magazyn Elektroniczny")
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
 
-kategorie_lista = sorted(st.session_state["towary"]["kategoria"].unique().tolist())
-if "Akcesoria" not in kategorie_lista:
-    kategorie_lista.append("Akcesoria")
+# Przechowywanie listy kategorii w pamięci sesji (pozwala dodać kategorię z wyprzedzeniem)
+if "kategorie" not in st.session_state:
+    st.session_state["kategorie"] = sorted(
+        st.session_state["towary"]["kategoria"].unique().tolist()
+    )
+
+# Upewniamy się, że w liście są też kategorie obecne już w tabeli towarów
+for kat in st.session_state["towary"]["kategoria"].unique().tolist():
+    if kat and kat not in st.session_state["kategorie"]:
+        st.session_state["kategorie"].append(kat)
+
+kategorie_lista = sorted(st.session_state["kategorie"])
+
+# Tworzenie nowej kategorii w pamięci sesji
+with st.form("formularz_nowej_kategorii", clear_on_submit=True):
+    st.subheader("Nowa kategoria")
+    col_k1, col_k2 = st.columns([3, 1])
+    with col_k1:
+        nowa_kategoria_nazwa = st.text_input(
+            "Nazwa nowej kategorii",
+            placeholder="np. Sieci i Wi-Fi",
+        )
+    with col_k2:
+        st.write("")
+        st.write("")
+        dodaj_kat = st.form_submit_button("Dodaj kategorię")
+
+if dodaj_kat:
+    kat_czysta = nowa_kategoria_nazwa.strip()
+    if not kat_czysta:
+        st.error("Nazwa kategorii nie może być pusta.")
+    elif any(k.lower() == kat_czysta.lower() for k in st.session_state["kategorie"]):
+        st.error(f"Kategoria '{kat_czysta}' już istnieje.")
+    else:
+        st.session_state["kategorie"].append(kat_czysta)
+        st.session_state["kategorie"] = sorted(st.session_state["kategorie"])
+        kategorie_lista = st.session_state["kategorie"]
+        st.success(f"Dodano kategorię: '{kat_czysta}'.")
+
+st.divider()
 
 # Formularz operacji magazynowych (przyjęcie / wydanie)
 with st.form("formularz_operacji", clear_on_submit=True):
@@ -135,7 +172,7 @@ col_kat, col_filtr1, col_filtr2 = st.columns([2, 2, 2])
 with col_kat:
     wybrana_kategoria = st.selectbox(
         "Filtruj po kategorii",
-        options=["Wszystkie"] + sorted(st.session_state["towary"]["kategoria"].unique().tolist()),
+        options=["Wszystkie"] + kategorie_lista,
     )
 with col_filtr1:
     tylko_niskie = st.checkbox("Pokaż tylko niskie stany magazynowe")
