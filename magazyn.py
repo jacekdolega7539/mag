@@ -140,3 +140,38 @@ def aktualizuj_towar(
     nowy_df.loc[maska, "kategoria"] = kategoria_czysta
     nowy_df.loc[maska, "cena"] = float(cena)
     return nowy_df
+
+
+def zaksieguj_koszyk(
+    df: pd.DataFrame,
+    pozycje_koszyka: list[dict],
+    tryb: str = "Wydanie",
+) -> pd.DataFrame:
+    """
+    Księguje wszystkie pozycje z koszyka na kopii DataFrame ("Wydanie" lub "Przyjęcie").
+    Sprawdza całość przed zmianą stanu, aby przy błędzie nie zostawić częściowych zmian.
+    """
+    if not pozycje_koszyka:
+        raise ValueError("Koszyk jest pusty.")
+
+    roboczy_df = df.copy()
+
+    # Najpierw walidujemy i księgujemy na kopii roboczej – jeśli coś zawiedzie,
+    # st.session_state["towary"] pozostanie nienaruszone.
+    for poz in pozycje_koszyka:
+        nazwa = str(poz["nazwa"])
+        ilosc = int(poz["ilosc"])
+        if tryb == "Wydanie":
+            roboczy_df = wydanie(roboczy_df, nazwa, ilosc)
+        elif tryb == "Przyjęcie":
+            roboczy_df = przyjecie(
+                roboczy_df,
+                nazwa,
+                ilosc,
+                kategoria=str(poz.get("kategoria", "Akcesoria")),
+                cena=float(poz["cena"]) if poz.get("cena") is not None else None,
+            )
+        else:
+            raise ValueError(f"Nieznany tryb księgowania: {tryb}")
+
+    return roboczy_df
