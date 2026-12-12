@@ -1,115 +1,142 @@
-import streamlit as st
-from magazyn import generuj_towary, przyjecie, wydanie
+import random
+import pandas as pd
 
-st.set_page_config(page_title="Magazyn Elektroniczny", page_icon="📦")
-st.title("📦 System WMS – Magazyn Elektroniczny")
 
-# Inicjalizacja danych tylko raz na początku sesji użytkownika
-if "towary" not in st.session_state:
-    st.session_state["towary"] = generuj_towary(seed=42)
-
-kategorie_lista = sorted(st.session_state["towary"]["kategoria"].unique().tolist())
-if "Akcesoria" not in kategorie_lista:
-    kategorie_lista.append("Akcesoria")
-
-# Formularz operacji magazynowych (przyjęcie / wydanie)
-with st.form("formularz_operacji", clear_on_submit=True):
-    st.subheader("Rejestracja ruchu magazynowego")
-    col1, col2, col3 = st.columns([3, 1, 2])
-
-    with col1:
-        nazwa_towaru = st.text_input(
-            "Towar",
-            placeholder="np. Monitor 27 cali IPS",
-        )
-    with col2:
-        ilosc = st.number_input("Ilość", min_value=1, step=1, value=1)
-    with col3:
-        operacja = st.radio("Operacja", ["Przyjęcie", "Wydanie"], horizontal=True)
-
-    col4, col5 = st.columns([2, 2])
-    with col4:
-        kategoria_wybrana = st.selectbox(
-            "Kategoria (dla nowego lub przyjmowanego towaru)",
-            options=kategorie_lista,
-        )
-    with col5:
-        cena_produktu = st.number_input(
-            "Cena jednostkowa (PLN)",
-            min_value=0.0,
-            step=10.0,
-            value=100.0,
-            format="%.2f",
-        )
-
-    zatwierdz = st.form_submit_button("Wykonaj operację")
-
-# Obsługa logiki po kliknięciu przycisku w formularzu
-if zatwierdz:
-    try:
-        if operacja == "Przyjęcie":
-            st.session_state["towary"] = przyjecie(
-                st.session_state["towary"],
-                nazwa_towaru,
-                int(ilosc),
-                kategoria=kategoria_wybrana,
-                cena=float(cena_produktu),
-            )
-            st.success(
-                f"Przyjęto na stan: {nazwa_towaru} ({ilosc} szt., kat. {kategoria_wybrana}, {cena_produktu:.2f} PLN)."
-            )
-        else:
-            st.session_state["towary"] = wydanie(
-                st.session_state["towary"], nazwa_towaru, int(ilosc)
-            )
-            st.success(f"Wydano z magazynu: {nazwa_towaru} ({ilosc} szt.).")
-    except ValueError as blad:
-        st.error(str(blad))
-
-st.divider()
-
-# Filtrowanie po kategorii oraz niskich stanach magazynowych
-st.subheader("Aktualny stan magazynowy")
-
-col_kat, col_filtr1, col_filtr2 = st.columns([2, 2, 2])
-with col_kat:
-    wybrana_kategoria = st.selectbox(
-        "Filtruj po kategorii",
-        options=["Wszystkie"] + sorted(st.session_state["towary"]["kategoria"].unique().tolist()),
-    )
-with col_filtr1:
-    tylko_niskie = st.checkbox("Pokaż tylko niskie stany magazynowe")
-with col_filtr2:
-    prog_niskiego_stanu = st.number_input(
-        "Próg niskiego stanu (szt. lub mniej)",
-        min_value=0,
-        value=5,
-        step=1,
-        disabled=not tylko_niskie,
-    )
-
-df_do_wyswietlenia = st.session_state["towary"].copy()
-df_do_wyswietlenia["wartosc"] = df_do_wyswietlenia["liczba"] * df_do_wyswietlenia["cena"]
-
-if wybrana_kategoria != "Wszystkie":
-    df_do_wyswietlenia = df_do_wyswietlenia[
-        df_do_wyswietlenia["kategoria"] == wybrana_kategoria
+def generuj_towary(seed: int = 42) -> pd.DataFrame:
+    """
+    Generuje początkowy stan magazynu elektronicznego z podziałem na kategorie i cenami.
+    Używa obiektu random.Random(seed) dla pełnej powtarzalności wyników.
+    """
+    rng = random.Random(seed)
+    produkty = [
+        {"nazwa": "Monitor 27 cali IPS", "kategoria": "Monitory", "cena": 1199.00},
+        {"nazwa": "Klawiatura mechaniczna RGB", "kategoria": "Peryferia", "cena": 349.00},
+        {"nazwa": "Mysz bezprzewodowa", "kategoria": "Peryferia", "cena": 159.00},
+        {"nazwa": "Dysk SSD NVMe 1TB", "kategoria": "Komponenty", "cena": 299.00},
+        {"nazwa": "Pamięć RAM DDR5 16GB", "kategoria": "Komponenty", "cena": 249.00},
+        {"nazwa": "Kabel HDMI 2.1 2m", "kategoria": "Akcesoria", "cena": 59.00},
+        {"nazwa": "Stacja dokująca USB-C", "kategoria": "Akcesoria", "cena": 499.00},
+        {"nazwa": "Słuchawki z ANC", "kategoria": "Audio", "cena": 649.00},
     ]
 
-if tylko_niskie:
-    df_do_wyswietlenia = df_do_wyswietlenia[
-        df_do_wyswietlenia["liczba"] <= prog_niskiego_stanu
+    dane = [
+        {
+            "nazwa": produkt["nazwa"],
+            "kategoria": produkt["kategoria"],
+            "liczba": rng.randint(0, 25),
+            "cena": produkt["cena"],
+        }
+        for produkt in produkty
     ]
 
-st.dataframe(
-    df_do_wyswietlenia,
-    use_container_width=True,
-    hide_index=True,
-    column_config={
-        "nazwa": st.column_config.TextColumn("Nazwa towaru"),
-        "kategoria": st.column_config.TextColumn("Kategoria"),
-        "liczba": st.column_config.NumberColumn("Stan (szt.)", format="%d"),
-        "cena": st.column_config.NumberColumn("Cena (PLN)", format="%.2f zł"),
-        "wartosc": st.column_config.NumberColumn("Wartość pozycji (PLN)", format="%.2f zł"),
-    },
-)
+    df = pd.DataFrame(dane)
+    df["nazwa"] = df["nazwa"].astype(str)
+    df["kategoria"] = df["kategoria"].astype(str)
+    df["liczba"] = df["liczba"].astype(int)
+    df["cena"] = df["cena"].astype(float)
+    return df
+
+
+def przyjecie(
+    df: pd.DataFrame,
+    nazwa: str,
+    n: int,
+    kategoria: str = "Akcesoria",
+    cena: float | None = None,
+) -> pd.DataFrame:
+    """
+    Przyjmuje n sztuk towaru na magazyn.
+    Jeśli towar istnieje, zwiększa jego stan (opcjonalnie aktualizuje cenę).
+    Jeśli towaru nie ma – dopisuje nową pozycję przez pd.concat.
+    """
+    nazwa_czysta = nazwa.strip()
+    kategoria_czysta = kategoria.strip() or "Akcesoria"
+
+    if not nazwa_czysta:
+        raise ValueError("Nazwa towaru nie może być pusta.")
+    if n <= 0:
+        raise ValueError("Liczba przyjmowanych sztuk musi być większa od zera.")
+    if cena is not None and cena < 0:
+        raise ValueError("Cena towaru nie może być ujemna.")
+
+    nowy_df = df.copy()
+    maska = nowy_df["nazwa"].str.lower() == nazwa_czysta.lower()
+
+    if maska.any():
+        nowy_df.loc[maska, "liczba"] = nowy_df.loc[maska, "liczba"] + int(n)
+        if cena is not None:
+            nowy_df.loc[maska, "cena"] = float(cena)
+    else:
+        cena_nowego = float(cena) if cena is not None else 0.0
+        nowy_wiersz = pd.DataFrame(
+            [
+                {
+                    "nazwa": nazwa_czysta,
+                    "kategoria": kategoria_czysta,
+                    "liczba": int(n),
+                    "cena": cena_nowego,
+                }
+            ]
+        )
+        nowy_df = pd.concat([nowy_df, nowy_wiersz], ignore_index=True)
+
+    return nowy_df
+
+
+def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
+    """
+    Wydaje n sztuk towaru z magazynu.
+    Zgłasza ValueError, gdy towaru nie ma lub stan jest niewystarczający.
+    """
+    nazwa_czysta = nazwa.strip()
+    if not nazwa_czysta:
+        raise ValueError("Podaj nazwę towaru do wydania.")
+    if n <= 0:
+        raise ValueError("Liczba wydawanych sztuk musi być większa od zera.")
+
+    nowy_df = df.copy()
+    maska = nowy_df["nazwa"].str.lower() == nazwa_czysta.lower()
+
+    if not maska.any():
+        raise ValueError(f"Towar '{nazwa_czysta}' nie istnieje w magazynie.")
+
+    aktualny_stan = int(nowy_df.loc[maska, "liczba"].iloc[0])
+
+    if aktualny_stan < n:
+        raise ValueError(
+            f"Za mało towaru '{nazwa_czysta}'. Dostępne: {aktualny_stan} szt., próba wydania: {n} szt."
+        )
+
+    nowy_df.loc[maska, "liczba"] = aktualny_stan - int(n)
+    return nowy_df
+
+
+def aktualizuj_towar(
+    df: pd.DataFrame,
+    nazwa: str,
+    kategoria: str,
+    cena: float,
+) -> pd.DataFrame:
+    """
+    Aktualizuje kategorię oraz cenę jednostkową istniejącego towaru.
+    Zwraca nowy DataFrame na kopii wejściowego df.
+    """
+    nazwa_czysta = nazwa.strip()
+    kategoria_czysta = kategoria.strip()
+
+    if not nazwa_czysta:
+        raise ValueError("Wybierz lub wpisz nazwę towaru do edycji.")
+    if not kategoria_czysta:
+        raise ValueError("Kategoria towaru nie może być pusta.")
+    if cena < 0:
+        raise ValueError("Cena towaru nie może być ujemna.")
+
+    nowy_df = df.copy()
+    maska = nowy_df["nazwa"].str.lower() == nazwa_czysta.lower()
+
+    if not maska.any():
+        raise ValueError(f"Towar '{nazwa_czysta}' nie istnieje w magazynie.")
+
+    nowy_df.loc[maska, "kategoria"] = kategoria_czysta
+    nowy_df.loc[maska, "cena"] = float(cena)
+    return nowy_df
