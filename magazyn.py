@@ -4,52 +4,80 @@ import pandas as pd
 
 def generuj_towary(seed: int = 42) -> pd.DataFrame:
     """
-    Generuje początkowy stan magazynu elektronicznego.
+    Generuje początkowy stan magazynu elektronicznego z podziałem na kategorie i cenami.
     Używa obiektu random.Random(seed) dla pełnej powtarzalności wyników.
     """
     rng = random.Random(seed)
     produkty = [
-        "Monitor 27 cali IPS",
-        "Klawiatura mechaniczna RGB",
-        "Mysz bezprzewodowa",
-        "Dysk SSD NVMe 1TB",
-        "Pamięć RAM DDR5 16GB",
-        "Kabel HDMI 2.1 2m",
-        "Stacja dokująca USB-C",
-        "Słuchawki z ANC",
+        {"nazwa": "Monitor 27 cali IPS", "kategoria": "Monitory", "cena": 1199.00},
+        {"nazwa": "Klawiatura mechaniczna RGB", "kategoria": "Peryferia", "cena": 349.00},
+        {"nazwa": "Mysz bezprzewodowa", "kategoria": "Peryferia", "cena": 159.00},
+        {"nazwa": "Dysk SSD NVMe 1TB", "kategoria": "Komponenty", "cena": 299.00},
+        {"nazwa": "Pamięć RAM DDR5 16GB", "kategoria": "Komponenty", "cena": 249.00},
+        {"nazwa": "Kabel HDMI 2.1 2m", "kategoria": "Akcesoria", "cena": 59.00},
+        {"nazwa": "Stacja dokująca USB-C", "kategoria": "Akcesoria", "cena": 499.00},
+        {"nazwa": "Słuchawki z ANC", "kategoria": "Audio", "cena": 649.00},
     ]
 
     dane = [
-        {"nazwa": produkt, "liczba": rng.randint(0, 25)}
+        {
+            "nazwa": produkt["nazwa"],
+            "kategoria": produkt["kategoria"],
+            "liczba": rng.randint(0, 25),
+            "cena": produkt["cena"],
+        }
         for produkt in produkty
     ]
 
     df = pd.DataFrame(dane)
     df["nazwa"] = df["nazwa"].astype(str)
+    df["kategoria"] = df["kategoria"].astype(str)
     df["liczba"] = df["liczba"].astype(int)
+    df["cena"] = df["cena"].astype(float)
     return df
 
 
-def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
+def przyjecie(
+    df: pd.DataFrame,
+    nazwa: str,
+    n: int,
+    kategoria: str = "Akcesoria",
+    cena: float | None = None,
+) -> pd.DataFrame:
     """
     Przyjmuje n sztuk towaru na magazyn.
-    Jeśli towar istnieje, zwiększa jego stan. Jeśli nie – dopisuje nową pozycję.
+    Jeśli towar istnieje, zwiększa jego stan (opcjonalnie aktualizuje cenę).
+    Jeśli towaru nie ma – dopisuje nową pozycję przez pd.concat.
     """
     nazwa_czysta = nazwa.strip()
+    kategoria_czysta = kategoria.strip() or "Akcesoria"
+
     if not nazwa_czysta:
         raise ValueError("Nazwa towaru nie może być pusta.")
     if n <= 0:
         raise ValueError("Liczba przyjmowanych sztuk musi być większa od zera.")
+    if cena is not None and cena < 0:
+        raise ValueError("Cena towaru nie może być ujemna.")
 
     nowy_df = df.copy()
-    # Szukamy towaru bez względu na wielkość liter
     maska = nowy_df["nazwa"].str.lower() == nazwa_czysta.lower()
 
     if maska.any():
-        # Bezpieczna modyfikacja w pandas 3.x za pomocą .loc
         nowy_df.loc[maska, "liczba"] = nowy_df.loc[maska, "liczba"] + int(n)
+        if cena is not None:
+            nowy_df.loc[maska, "cena"] = float(cena)
     else:
-        nowy_wiersz = pd.DataFrame([{"nazwa": nazwa_czysta, "liczba": int(n)}])
+        cena_nowego = float(cena) if cena is not None else 0.0
+        nowy_wiersz = pd.DataFrame(
+            [
+                {
+                    "nazwa": nazwa_czysta,
+                    "kategoria": kategoria_czysta,
+                    "liczba": int(n),
+                    "cena": cena_nowego,
+                }
+            ]
+        )
         nowy_df = pd.concat([nowy_df, nowy_wiersz], ignore_index=True)
 
     return nowy_df
@@ -79,6 +107,5 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
             f"Za mało towaru '{nazwa_czysta}'. Dostępne: {aktualny_stan} szt., próba wydania: {n} szt."
         )
 
-    # Aktualizacja stanu – przy stanie 0 wiersz pozostaje w tabeli
     nowy_df.loc[maska, "liczba"] = aktualny_stan - int(n)
     return nowy_df
