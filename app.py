@@ -1,5 +1,12 @@
+import pandas as pd
 import streamlit as st
-from magazyn import generuj_towary, przyjecie, wydanie, aktualizuj_towar
+from magazyn import (
+    generuj_towary,
+    przyjecie,
+    wydanie,
+    aktualizuj_towar,
+    zaksieguj_koszyk,
+)
 
 st.set_page_config(page_title="Magazyn Elektroniczny", page_icon="📦")
 st.title("📦 System WMS – Magazyn Elektroniczny")
@@ -8,18 +15,123 @@ st.title("📦 System WMS – Magazyn Elektroniczny")
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
 
-# Przechowywanie listy kategorii w pamięci sesji (pozwala dodać kategorię z wyprzedzeniem)
+# Przechowywanie listy kategorii w pamięci sesji
 if "kategorie" not in st.session_state:
     st.session_state["kategorie"] = sorted(
         st.session_state["towary"]["kategoria"].unique().tolist()
     )
 
-# Upewniamy się, że w liście są też kategorie obecne już w tabeli towarów
 for kat in st.session_state["towary"]["kategoria"].unique().tolist():
     if kat and kat not in st.session_state["kategorie"]:
         st.session_state["kategorie"].append(kat)
 
 kategorie_lista = sorted(st.session_state["kategorie"])
+
+# Inicjalizacja koszyka w pamięci sesji (lista słowników: nazwa, ilosc, cena, kategoria)
+if "koszyk" not in st.session_state:
+    st.session_state["koszyk"] = []
+
+# --- SEKCJA KOSZYKA (dodawanie produktów i ilości) ---
+st.subheader("🛒 Koszyk kompletacji / ruchu")
+nazwy_dostepne = st.session_state["towary"]["nazwa"].tolist()
+
+with st.form("formularz_koszyka", clear_on_submit=True):
+    col_kosz1, col_kosz2, col_kosz3 = st.columns([3, 1, 2])
+    with col_kosz1:
+        produkt_koszyk = st.selectbox(
+            "Produkt z magazynu",
+            options=nazwy_dostepne if nazwy_dostepne else [""],
+        )
+    with col_kosz2:
+        ilosc_koszyk = st.number_input("Ilość", min_value=1, step=1, value=1)
+    with col_kosz3:
+        st.write("")
+        st.write("")
+        dodaj_do_koszyka = st.form_submit_button("Dodaj do koszyka")
+
+if dodaj_do_koszyka:
+    if not produkt_koszyk:
+        st.error("Brak produktów w magazynie do dodania do koszyka.")
+    else:
+        wiersz_prod = st.session_state["towary"][
+            st.session_state["towary"]["nazwa"] == produkt_koszyk
+        ].iloc[0]
+        cena_prod = float(wiersz_prod["cena"])
+        kat_prod = str(wiersz_prod["kategoria"])
+
+        # Jeśli produkt już jest w koszyku, sumujemy jego ilość
+        znaleziono = False
+        for poz in st.session_state["koszyk"]:
+            if poz["nazwa"].lower() == produkt_koszyk.lower():
+                poz["ilosc"] = int(poz["ilosc"]) + int(ilosc_koszyk)
+                znaleziono = True
+                break
+
+        if not znaleziono:
+            st.session_state["koszyk"].append(
+                {
+                    "nazwa": produkt_koszyk,
+                    "kategoria": kat_prod,
+                    "ilosc": int(ilosc_koszyk),
+                    "cena": cena_prod,
+                }
+            )
+        st.success(f"Dodano do koszyka: {produkt_koszyk} ({ilosc_koszyk} szt.).")
+
+# Podgląd zawartości koszyka oraz księgowanie / czyszczenie
+if st.session_state["koszyk"]:
+    df_koszyk = pd.DataFrame(st.session_state["koszyk"])
+    df_koszyk["wartosc"] = df_koszyk["ilosc"] * df_koszyk["cena"]
+
+    st.dataframe(
+        df_koszyk,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "nazwa": st.column_config.TextColumn("Produkt"),
+            "kategoria": st.column_config.TextColumn("Kategoria"),
+            "ilosc": st.column_config.NumberColumn("Ilość (szt.)", format="%d"),
+            "cena": st.column_config.NumberColumn("Cena jedn. (PLN)", format="%.2f zł"),
+            "wartosc": st.column_config.NumberColumn("Wartość (PLN)", format="%.2f zł"),
+        },
+    )
+
+    suma_szt_koszyk = int(df_koszyk["ilosc"].sum())
+    suma_pln_koszyk = float(df_koszyk["wartosc"].sum())
+    st.caption(
+        f"Pozycji w koszyku: {len(df_koszyk)} | Łączna liczba sztuk: {suma_szt_koszyk} | Łączna wartość: {suma_pln_koszyk:.2f} PLN"
+    )
+
+    col_akcja1, col_akcja2, col_akcja3 = st.columns([2, 2, 2])
+    with col_akcja1:
+        tryb_ksiegowania = st.radio(
+            "Typ operacji dla koszyka",
+            ["Wydanie", "Przyjęcie"],
+            horizontal=True,
+        )
+    with col_akcja2:
+        st.write("")
+        if st.button("Zaksięguj koszyk"):
+            try:
+                st.session_state["towary"] = zaksieguj_koszyk(
+                    st.session_state["towary"],
+                    st.session_state["koszyk"],
+                    tryb=tryb_ksiegowania,
+                )
+                st.session_state["koszyk"] = []
+                st.success(f"Zaksięgowano koszyk jako: {tryb_ksiegowania}.")
+                st.rerun()
+            except ValueError as blad:
+                st.error(str(blad))
+    with col_akcja3:
+        st.write("")
+        if st.button("Wyczyść koszyk"):
+            st.session_state["koszyk"] = []
+            st.rerun()
+else:
+    st.info("Koszyk jest pusty. Wybierz produkt i ilość powyżej, aby dodać pozycję.")
+
+st.divider()
 
 # Tworzenie nowej kategorii w pamięci sesji
 with st.form("formularz_nowej_kategorii", clear_on_submit=True):
@@ -49,7 +161,7 @@ if dodaj_kat:
 
 st.divider()
 
-# Formularz operacji magazynowych (przyjęcie / wydanie)
+# Formularz pojedynczych operacji magazynowych (przyjęcie / wydanie)
 with st.form("formularz_operacji", clear_on_submit=True):
     st.subheader("Rejestracja ruchu magazynowego")
     col1, col2, col3 = st.columns([3, 1, 2])
@@ -81,7 +193,6 @@ with st.form("formularz_operacji", clear_on_submit=True):
 
     zatwierdz = st.form_submit_button("Wykonaj operację")
 
-# Obsługa logiki ruchu magazynowego
 if zatwierdz:
     try:
         if operacja == "Przyjęcie":
